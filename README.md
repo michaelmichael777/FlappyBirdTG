@@ -168,6 +168,26 @@ by a determined cheater. For a real daily leaderboard, send `tg.initData` and th
 Players whose clock is wrong could see a different day; the game uses the device clock, so a server-provided date
 is the fix if that matters.
 
+## Friend challenges
+
+Tapping **SHARE** after a run now sends a challenge link, for example
+`https://t.me/YourBot/pixelflap?startapp=c-e-12-MIKE` (`e` = endless, `d` = daily, then the score and the sender's name,
+plus the date for daily).
+
+- **How it travels:** Telegram passes everything after `startapp=` to the Mini App as
+  `tg.initDataUnsafe.start_param`. No server is needed. `parseChallenge()` in `game.js` reads it.
+- **For your friend:** the menu shows "MIKE SCORED 12. BEAT IT!" with an **ACCEPT** button. During the run a
+  "VS MIKE 12" line shows under the score, and a "YOU BEAT MIKE!" banner (with haptics and a jingle) appears the moment
+  they pass it. The game-over screen then says "YOU WIN!" and invites them to challenge back.
+- **Daily challenges** only work on the day they were sent (the course changes at 00:00 UTC). Older ones show
+  "DAILY CHALLENGE HAS ENDED".
+- **Important:** `startapp` only works with the **direct link** (the `/newapp` Mini App link, step 5b), not with the
+  menu button. Make sure `SHARE_LINK` in `game.js` is exactly `https://t.me/<YourBotUsername>/<short_name>`.
+- **Trust:** a link can be edited by hand (the score is just text in it), so use challenges for friendly play, not
+  prizes. A real leaderboard needs the server verification in section 9.
+- **Names:** start parameters only allow letters, digits, `_` and `-`, so names are reduced to A-Z and 0-9 (max 10).
+  A name with no such characters shows as FRIEND.
+
 ## 9. Next level: leaderboard (needs a backend)
 
 Anything stored only on the client can be faked, so a leaderboard needs a server that **verifies**

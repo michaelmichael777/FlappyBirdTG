@@ -185,6 +185,53 @@ button.btn.alt {
 button.btn:active   { transform: translateY(3px); box-shadow: inset 0 -2px 0 var(--btn-dark), 0 1px 0 var(--ink); }
 button.btn:disabled { opacity: 0.5; }
 
+/* Friend challenge UI */
+.challenge-box {
+  margin: 0 0 12px;
+  padding: 10px 8px;
+  font-size: 8px;
+  line-height: 1.7;
+  color: var(--ink);
+  background: #cfe9ff;
+  border: 3px solid var(--ink);
+}
+.challenge-box .btn { flex: none; width: 100%; margin-top: 8px; padding: 9px 6px; font-size: 10px; }
+.vs-tag { font-size: 7px; line-height: 1.6; margin: 0 0 6px; color: var(--btn-dark); }
+.vs-tag:empty { display: none; }
+
+#target {
+  position: absolute;
+  top: 100px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 9px;
+  color: #ffd27a;
+  text-shadow: 2px 2px 0 var(--ink);
+  pointer-events: none;
+  display: none;
+}
+body[data-state="play"] #target { display: block; }
+
+#toast {
+  position: absolute;
+  top: 150px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 13px;
+  color: #fff;
+  text-shadow: 3px 3px 0 var(--ink);
+  pointer-events: none;
+  opacity: 0;
+}
+#toast.show { opacity: 1; animation: toastpop 1.8s steps(6) both; }
+@keyframes toastpop {
+  0%   { transform: translateY(10px); }
+  20%  { transform: translateY(0); }
+  100% { transform: translateY(-8px); }
+}
+
 /* Daily challenge UI */
 .daily-box {
   margin-top: 16px;

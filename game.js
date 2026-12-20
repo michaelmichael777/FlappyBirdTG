@@ -1,10 +1,11 @@
 /* =========================================================
    Pixel Flap - retro pixel-art game (plain JavaScript)
+
    The game is drawn on a tiny 180x320 canvas and scaled up 2x by CSS
    (image-rendering: pixelated), so every "pixel" is a crisp square.
    All art is made in code: no image files needed.
 
-   Sections (cool!):
+   Sections:
      1. CONFIG & palette
      2. Telegram layer
      3. Storage (best score)
@@ -77,17 +78,52 @@
     flap()  { try { tg && tg.HapticFeedback.impactOccurred('light'); } catch (e) {} },
     score() { try { tg && tg.HapticFeedback.selectionChanged(); } catch (e) {} },
     hit()   { try { tg && tg.HapticFeedback.notificationOccurred('error'); } catch (e) {} },
+    win()   { try { tg && tg.HapticFeedback.notificationOccurred('success'); } catch (e) {} },
   };
 
   const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
   // initDataUnsafe is fine for showing a name; never trust it for scores/payments.
   if (user) $('player').textContent = 'HI ' + String(user.first_name).toUpperCase().slice(0, 10);
 
+  /* ---------- 2b. Friend challenges ---------- */
+  // Sharing makes a link like  https://t.me/Bot/app?startapp=c-e-12-MIKE
+  // The part after startapp= is the "start parameter". Telegram hands it to the Mini App as
+  // tg.initDataUnsafe.start_param when your friend opens the link, so no server is needed.
+  //   format:  c - <e|d> - <score> - <NAME> [- <YYYYMMDD>]     (e = endless, d = daily)
+  // Only letters, digits, _ and - are allowed in a start parameter, so names are cleaned first.
+  // This is trust-based (anyone can edit a link), which is fine for friendly challenges.
+  let challenge = null;                      // { name, score, mode } or null
+  let challengeNote = '';                    // message for the menu, e.g. an expired daily
+
+  function cleanName(raw) {
+    const n = String(raw || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
+    return n || 'FRIEND';
+  }
+  function myName() { return cleanName(user && user.first_name); }
+
+  function parseChallenge() {
+    let param = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+    if (!param) { try { param = new URLSearchParams(location.search).get('startapp'); } catch (e) {} }
+    const m = /^c-([ed])-(\d{1,3})-([A-Za-z0-9]{1,10})(?:-(\d{8}))?$/.exec(param || '');
+    if (!m) return null;
+    const c = { mode: m[1] === 'd' ? 'daily' : 'endless', score: parseInt(m[2], 10), name: m[3].toUpperCase() };
+    if (c.score < 1) return null;
+    if (c.mode === 'daily' && m[4] !== utcDay().replace(/-/g, '')) {
+      challengeNote = c.name + "'S DAILY CHALLENGE HAS ENDED";   // daily courses change every UTC day
+      return null;
+    }
+    return c;
+  }
+
   function shareScore(score) {
-    const text = mode === 'daily'
-      ? `I scored ${score} in today's Pixel Flap daily challenge (${utcDay()})! Same pipes for everyone. Can you beat me?`
+    const isDaily = mode === 'daily';
+    const param = ['c', isDaily ? 'd' : 'e', Math.min(score, 999), myName()]
+      .concat(isDaily ? [utcDay().replace(/-/g, '')] : []).join('-');
+    const link = CONFIG.SHARE_LINK + (CONFIG.SHARE_LINK.includes('?') ? '&' : '?') + 'startapp=' + param;
+    const text = isDaily
+      ? `I scored ${score} in today's Pixel Flap daily challenge! Same pipes for everyone. Can you beat me?`
       : `I scored ${score} in Pixel Flap! Can you beat me?`;
-    const url = 'https://t.me/share/url?url=' + encodeURIComponent(CONFIG.SHARE_LINK) +
+    const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) +
                 '&text=' + encodeURIComponent(text);
     if (tg && tg.openTelegramLink) tg.openTelegramLink(url);
     else window.open(url, '_blank');
@@ -193,6 +229,7 @@
     flap()  { beep(330, 0.10, 'square', 0.04, 660); },          // quick rising chirp
     score() { beep(988, 0.07, 'square', 0.05); setTimeout(() => beep(1319, 0.12, 'square', 0.05), 70); },
     hit()   { beep(220, 0.30, 'sawtooth', 0.07, 55); },          // falling crunch
+    win()   { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, 0.12, 'square', 0.05), i * 90)); },
   };
 
   /* ---------- 5. Pixel art ---------- */
@@ -315,7 +352,25 @@
     newBest = false;
     flash = 0;
     $('score').textContent = '0';
+    beatToast = false;
+    $('toast').classList.remove('show');
+    updateTarget();
     setState('ready');
+  }
+
+  /* Friend-challenge helpers */
+  let beatToast = false;                     // already celebrated beating the target this run?
+  function activeChallenge() { return challenge && challenge.mode === mode ? challenge : null; }
+  function updateTarget() {
+    const c = activeChallenge();
+    $('target').textContent = c ? 'VS ' + c.name + ' ' + c.score : '';
+  }
+  function showToast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => t.classList.remove('show'), 1800);
   }
 
   function start() {
@@ -354,8 +409,20 @@
       $('go-mode').textContent = '';
     }
 
+    // Friend challenge result
+    const c = activeChallenge();
+    let beat = false;
+    $('go-vs').textContent = '';
+    if (c) {
+      beat = score > c.score;
+      $('go-vs').textContent = beat
+        ? c.name + ' SCORED ' + c.score + '. SHARE TO CHALLENGE BACK!'
+        : c.name + ' SCORED ' + c.score + '. ' + (c.score + 1 - score) + ' MORE TO WIN!';
+      if (beat) challenge = null;            // challenge complete; later runs are normal again
+    }
+
     const m = medalFor(score);
-    $('go-title').textContent = newBest ? 'NEW BEST!' : 'GAME OVER';
+    $('go-title').textContent = beat ? 'YOU WIN!' : (newBest ? 'NEW BEST!' : 'GAME OVER');
     $('go-score').textContent = score;
     $('go-best').textContent = shownBest;
     const badge = $('go-medal');
@@ -415,7 +482,13 @@
         score++;
         $('score').textContent = score;
         haptic.score(); sfx.score();
-        speed = Math.min(CONFIG.SPEED_MAX, CONFIG.SPEED_START + score * CONFIG.SPEED_PER_POINT);
+        const c = activeChallenge();
+        if (c && !beatToast && score > c.score) {          // just passed your friend's score
+          beatToast = true;
+          showToast('YOU BEAT ' + c.name + '!');
+          haptic.win(); sfx.win();
+        }
+        speed =Math.min(CONFIG.SPEED_MAX, CONFIG.SPEED_START + score * CONFIG.SPEED_PER_POINT);
         gap = Math.max(CONFIG.GAP_MIN, CONFIG.GAP_START - score * CONFIG.GAP_SHRINK);
       }
       if (p.x + PIPE_W + 4 < 0) { pipes.splice(i, 1); continue; }
@@ -536,6 +609,7 @@
   });
 
   function playMode(m) { mode = m; reset(); start(); }
+  $('btn-accept').addEventListener('click', () => { if (challenge) playMode(challenge.mode); });
   $('btn-play').addEventListener('click', () => playMode('endless'));
   $('btn-daily').addEventListener('click', () => playMode('daily'));
   $('btn-menu').addEventListener('click', () => { mode = 'endless'; reset(); });   // back to the menu
@@ -570,12 +644,26 @@
   }
 
   makeClouds();
+  challenge = parseChallenge();              // opened from a friend's link?
   reset();
   loadBest(() => {
     refreshMenu();
     $('loading').classList.add('hide');
   });
   function refreshMenu() {
+    const box = $('challenge-box');
+    if (challenge) {
+      $('challenge-text').textContent = challenge.name + ' SCORED ' + challenge.score +
+        (challenge.mode === 'daily' ? ' IN TODAY\'S DAILY' : '') + '. BEAT IT!';
+      box.style.display = 'block';
+    } else if (challengeNote) {
+      $('challenge-text').textContent = challengeNote;
+      $('btn-accept').style.display = 'none';
+      box.style.display = 'block';
+    } else {
+      box.style.display = 'none';
+    }
+    if (challenge) $('btn-accept').style.display = '';
     $('menu-best').textContent = best;
     $('daily-best').textContent = dailyBestToday();
     $('daily-streak').textContent = dailyStreakShown();
